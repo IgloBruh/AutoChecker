@@ -1,9 +1,13 @@
 package runner
 
 import (
+	"autocheck/internal/runPython"
 	"bytes"
 	"context"
+	"fmt"
+	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -12,12 +16,13 @@ const (
 	StatusSuccess = "Success"
 	StatusTLE     = "Time Limit Exceeded"
 	StatusRE      = "Runtime Error"
+	dirName       = "pyt"
 )
 
 type RunRequest struct {
-	CodePath string
-	Input    string
-	Timeout  time.Duration
+	Code    string
+	Input   string
+	Timeout time.Duration
 }
 
 type RunResult struct {
@@ -31,23 +36,39 @@ type RunResult struct {
 func Run(parentCtx context.Context, req RunRequest) (RunResult, error) {
 	// 1. Creating context.WithTimeout fot catching TLE
 	ctx, cancel := context.WithTimeout(parentCtx, req.Timeout)
+
 	defer cancel()
 
-	// 2. Preparing command
-	cmd := exec.CommandContext(ctx, "python3", req.CodePath)
+	filename, err := runPython.RunPythonCodeInTempDir(req.Code, dirName)
 
-	// 3. Setting up streams
+	if err != nil {
+		return RunResult{}, err
+	}
+	var runCmd *exec.Cmd
+
+	runCmd = exec.CommandContext(ctx, "python", dirName+"/"+filename)
+
+	// Настраиваем вывод в реальном времени
+
 	var stdout, stderr bytes.Buffer
-	cmd.Stdin = bytes.NewReader([]byte(req.Input))
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	runCmd.Stdin = bytes.NewReader([]byte(req.Input))
+	runCmd.Stdout = &stdout
+	runCmd.Stderr = &stderr
 
 	start := time.Now()
-	err := cmd.Run()
+	err1 := runCmd.Run()
 	duration := time.Since(start)
+	fmt.Println(strings.Repeat("=", 50))
 
-	// 4. Analyzing result
-	return analyzeResult(ctx, err, &stdout, &stderr, duration), nil
+	fmt.Printf("🗑️  Удаляю папку: %s\n", dirName)
+	if err2 := os.RemoveAll(dirName); err2 != nil {
+		fmt.Printf("⚠️  Предупреждение: не удалось удалить папку: %v\n", err)
+	} else {
+		fmt.Println("✅ Папка успешно удалена")
+	}
+
+	return analyzeResult(ctx, err1, &stdout, &stderr, duration), err1
+
 }
 
 func analyzeResult(ctx context.Context, err error, out, serr *bytes.Buffer, dur time.Duration) RunResult {
@@ -69,3 +90,5 @@ func analyzeResult(ctx context.Context, err error, out, serr *bytes.Buffer, dur 
 		Time:   dur,
 	}
 }
+
+// C:/Users/admin/AppData/Local/Microsoft/WindowsApps/python.exe
