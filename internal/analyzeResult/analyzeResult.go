@@ -52,7 +52,7 @@ func AnalyzeResult(ctx context.Context, runErr error, stdout, stderr *bytes.Buff
 			status = StatusSuccess
 		} else {
 			status = StatusWA
-			errMsg = fmt.Sprintf("Expected: %s\nGot: %s\n", expected, actual)
+			errMsg = fmt.Sprintf("Expected: %s\nGot: %s", expected, actual)
 		}
 	} else {
 		// Если эталонного файла нет, считаем выполнение успешным

@@ -22,6 +22,10 @@ func main() {
 
 	outp, _ := runner.RunAllTests(ctx, code_inp)
 	for _, out := range outp {
-		fmt.Printf("Test %v, Status: %v, Time: %v,\n Error: %v", out.TestNum, out.Status, out.Time, out.Error)
+		if out.Status == "OK" {
+			fmt.Printf("Test %v, Status: %v, Time: %v\n\n", out.TestNum, out.Status, out.Time)
+		} else {
+			fmt.Printf("Test %v, Status: %v, Time: %v\nError: %v\n\n", out.TestNum, out.Status, out.Time, out.Error)
+		}
 	}
 }
