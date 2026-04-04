@@ -2,70 +2,52 @@ package runner
 
 import (
 	"autocheck/internal/analyzeResult"
-	"autocheck/internal/createPython"
 	"autocheck/internal/findTests"
+	"autocheck/internal/runTestInContainer"
 	"autocheck/internal/structs"
-	"bytes"
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
-)
 
-// Статусы выполнения
-const (
-	StatusRE = "RE"
-	dirName  = "pyt"
+	"github.com/docker/docker/client"
 )
 
 // RunAllTests — запускает все тесты для указанного задания в горутинах
 func RunAllTests(parentCtx context.Context, req structs.RunRequest) ([]structs.RunResult, error) {
 	testCases, err := findTests.FindTest(req)
-	// 5. Running tests in goroutines
+	if err != nil {
+		return nil, fmt.Errorf("failed to find tests: %w", err)
+	}
+
+	// Инициализируем Docker клиента один раз на весь запуск пачки тестов
+	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	if err != nil {
+		return nil, fmt.Errorf("docker client error: %w", err)
+	}
+	defer func(cli *client.Client) {
+		_ = cli.Close()
+	}(cli)
+
 	results := make([]structs.RunResult, len(testCases))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-
-	// Creating temp file with code
-	filename, err := createPython.RunPythonCodeInTempDir(req.Code, dirName)
 
 	for i, tc := range testCases {
 		wg.Add(1)
 		go func(index int, testCase structs.TestCase) {
 			defer wg.Done()
 
+			// Контекст с таймаутом для конкретного теста
 			ctx, cancel := context.WithTimeout(parentCtx, req.Timeout)
 			defer cancel()
 
-			if err != nil {
-				mu.Lock()
-				results[index] = structs.RunResult{
-					Status:  StatusRE,
-					Error:   err.Error(),
-					TestNum: testCase.Num,
-				}
-				mu.Unlock()
-				return
-			}
-
-			// Preparing command to run
-			runCmd := exec.CommandContext(ctx, "python", filepath.Join(dirName, filename))
-
-			// Setting input/output
-			var stdout, stderr bytes.Buffer
-			runCmd.Stdin = strings.NewReader(testCase.Input)
-			runCmd.Stdout = &stdout
-			runCmd.Stderr = &stderr
-
-			// Running code
+			// Запускаем код в Docker, передавая общий клиент cli
 			start := time.Now()
-			runErr := runCmd.Run()
+			stdout, stderr, runErr := runTestInContainer.RunTestInContainer(ctx, cli, req.Code, testCase.Input)
 			duration := time.Since(start)
 
+			// Анализируем результат
 			output, status, errMsg := analyzeResult.AnalyzeResult(ctx, runErr, &stdout, &stderr, testCase)
 
 			mu.Lock()
@@ -82,7 +64,5 @@ func RunAllTests(parentCtx context.Context, req structs.RunRequest) ([]structs.R
 	}
 
 	wg.Wait()
-	// Deleting temp directory
-	_ = os.RemoveAll(dirName)
 	return results, nil
 }
