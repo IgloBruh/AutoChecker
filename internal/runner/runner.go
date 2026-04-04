@@ -22,22 +22,24 @@ const (
 	dirName       = "pyt"
 )
 
+// RunRequest request test
 type RunRequest struct {
 	Code    string
 	Timeout time.Duration
-	Test    int // номер папки с тестами (test1, test2, etc.)
+	Test    int
 }
 
+// RunResult result of test
 type RunResult struct {
 	Output    string
 	Error     string
 	Status    string
 	Time      time.Duration
-	TestNum   int    // номер теста
-	InputFile string // путь к файлу с входными данными
+	TestNum   int
+	InputFile string
 }
 
-// TestCase представляет один тест
+// TestCase one test
 type TestCase struct {
 	Num    int    // номер теста
 	Input  string // входные данные
@@ -46,15 +48,15 @@ type TestCase struct {
 
 // RunAllTests — запускает все тесты для указанного задания в горутинах
 func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error) {
-	// 1. Получаем путь к папке с тестами для конкретного задания
+	// 1. Getting test dir
 	testsDir := filepath.Join("tests", fmt.Sprintf("test%d", req.Test))
 
-	// 2. Проверяем существование папки
+	// 2. Checking dir existing
 	if _, err := os.Stat(testsDir); os.IsNotExist(err) {
 		return nil, fmt.Errorf("папка с тестами не найдена: %s", testsDir)
 	}
 
-	// 3. Находим все файлы input*.txt
+	// 3. Finding all input*.txt files
 	inputFiles, err := filepath.Glob(filepath.Join(testsDir, "input*.txt"))
 	if err != nil {
 		return nil, fmt.Errorf("ошибка при поиске файлов: %v", err)
@@ -64,10 +66,10 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 		return nil, fmt.Errorf("не найдено файлов input*.txt в папке %s", testsDir)
 	}
 
-	// 4. Парсим номера тестов из имен файлов и собираем тест-кейсы
+	// 4. Making test cases
 	var testCases []TestCase
 	for _, file := range inputFiles {
-		// Извлекаем номер теста из имени файла inputN.txt
+		// Getting test number from inputN.txt
 		baseName := filepath.Base(file)
 		var testNum int
 		_, err := fmt.Sscanf(baseName, "input%d.txt", &testNum)
@@ -75,25 +77,25 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 			continue // пропускаем файлы с неправильным форматом
 		}
 
-		// Читаем содержимое input файла
+		// Reading input file
 		inputData, err := os.ReadFile(file)
 		if err != nil {
 			return nil, fmt.Errorf("ошибка чтения файла %s: %v", file, err)
 		}
 
-		// Ищем соответствующий output файл
+		// Finfing output file
 		outputFile := filepath.Join(testsDir, fmt.Sprintf("output%d.txt", testNum))
 		var outputData string
 
 		if _, err := os.Stat(outputFile); err == nil {
-			// Файл output существует, читаем его
+			// If output file exist - reading it
 			data, err := os.ReadFile(outputFile)
 			if err != nil {
 				return nil, fmt.Errorf("ошибка чтения файла %s: %v", outputFile, err)
 			}
 			outputData = string(data)
 		} else {
-			// Если output файла нет, то проверка WA не будет выполняться
+			// If output file doesn't exist - making output empty string
 			outputData = ""
 		}
 
@@ -104,11 +106,11 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 		})
 	}
 
-	// 5. Запускаем тесты в горутинах
+	// 5. Running tests in goroutines
 	results := make([]RunResult, len(testCases))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	// Создаем временный файл с кодом
+	// Creating temp file with code
 	filename, err := runPython.RunPythonCodeInTempDir(req.Code, dirName)
 
 	for i, tc := range testCases {
@@ -116,7 +118,6 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 		go func(index int, testCase TestCase) {
 			defer wg.Done()
 
-			// Создаем контекст с таймаутом
 			ctx, cancel := context.WithTimeout(parentCtx, req.Timeout)
 			defer cancel()
 
@@ -131,21 +132,21 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 				return
 			}
 
-			// Подготавливаем команду для запуска
+			// Preparing command to run
 			runCmd := exec.CommandContext(ctx, "python", filepath.Join(dirName, filename))
 
-			// Настраиваем ввод/вывод
+			// Setting input\output
 			var stdout, stderr bytes.Buffer
 			runCmd.Stdin = strings.NewReader(testCase.Input)
 			runCmd.Stdout = &stdout
 			runCmd.Stderr = &stderr
 
-			// Запускаем код
+			// Running code
 			start := time.Now()
 			runErr := runCmd.Run()
 			duration := time.Since(start)
 
-			// Анализируем результат
+			// Analyzing output
 			var status string
 			var errMsg string
 			output := stdout.String()
@@ -156,9 +157,9 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 				status = StatusRE
 				errMsg = stderr.String()
 			} else {
-				// Проверяем на WA только если есть ожидаемый вывод
+				// Cheking WA only if we have output file
 				if testCase.Output != "" {
-					// Сравниваем вывод, игнорируя пробелы в конце строк
+					// Comparing output
 					expected := strings.TrimRight(testCase.Output, "\n\r\t ")
 					actual := strings.TrimRight(output, "\n\r\t ")
 
@@ -169,7 +170,7 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 						errMsg = fmt.Sprintf("Expected:\n%s\n\nGot:\n%s", expected, actual)
 					}
 				} else {
-					// Если нет output файла, считаем успешным выполнение
+					// If outputfile doesn't exist - OK status
 					status = StatusSuccess
 				}
 			}
@@ -188,7 +189,7 @@ func RunAllTests(parentCtx context.Context, req RunRequest) ([]RunResult, error)
 	}
 
 	wg.Wait()
-	// Удаляем временную папку
+	// Deleting temp directory
 	_ = os.RemoveAll(dirName)
 	return results, nil
 }
