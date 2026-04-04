@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"autocheck/internal/analyzeResult"
 	"autocheck/internal/createPython"
 	"autocheck/internal/findTests"
 	"autocheck/internal/structs"
@@ -17,11 +18,8 @@ import (
 
 // Статусы выполнения
 const (
-	StatusSuccess = "OK"
-	StatusTLE     = "TLE"
-	StatusRE      = "RE"
-	StatusWA      = "WA"
-	dirName       = "pyt"
+	StatusRE = "RE"
+	dirName  = "pyt"
 )
 
 // RunAllTests — запускает все тесты для указанного задания в горутинах
@@ -68,34 +66,7 @@ func RunAllTests(parentCtx context.Context, req structs.RunRequest) ([]structs.R
 			runErr := runCmd.Run()
 			duration := time.Since(start)
 
-			// Analyzing output
-			var status string
-			var errMsg string
-			output := stdout.String()
-
-			if ctx.Err() == context.DeadlineExceeded {
-				status = StatusTLE
-			} else if runErr != nil {
-				status = StatusRE
-				errMsg = stderr.String()
-			} else {
-				// Cheking WA only if we have output file
-				if testCase.Output != "" {
-					// Comparing output
-					expected := strings.TrimRight(testCase.Output, "\n\r\t ")
-					actual := strings.TrimRight(output, "\n\r\t ")
-
-					if expected == actual {
-						status = StatusSuccess
-					} else {
-						status = StatusWA
-						errMsg = fmt.Sprintf("Expected:\n%s\n\nGot:\n%s", expected, actual)
-					}
-				} else {
-					// If outputfile doesn't exist - OK status
-					status = StatusSuccess
-				}
-			}
+			output, status, errMsg := analyzeResult.AnalyzeResult(ctx, runErr, &stdout, &stderr, testCase)
 
 			mu.Lock()
 			results[index] = structs.RunResult{
