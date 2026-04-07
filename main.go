@@ -25,7 +25,7 @@ func main() {
 		if out.Status == "OK" {
 			fmt.Printf("Test %v, Status: %v, Time: %v\n\n", out.TestNum, out.Status, out.Time)
 		} else {
-			fmt.Printf("Test %v, Status: %v, Time: %v\nError: %v\n\n", out.TestNum, out.Status, out.Time, out.Error)
+			fmt.Printf("Test %v, Status: %v, Time: %v\nError:\n%v\n\n", out.TestNum, out.Status, out.Time, out.Error)
 		}
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/docker/docker/client"
 )
@@ -43,9 +42,7 @@ func RunAllTests(parentCtx context.Context, req structs.RunRequest) ([]structs.R
 			defer cancel()
 
 			// Запускаем код в Docker, передавая общий клиент cli
-			start := time.Now()
-			stdout, stderr, runErr := runTestInContainer.RunTestInContainer(ctx, cli, req.Code, testCase.Input)
-			duration := time.Since(start)
+			stdout, stderr, duration, runErr := runTestInContainer.RunTestInContainer(ctx, cli, req.Code, testCase.Input)
 
 			// Анализируем результат
 			output, status, errMsg := analyzeResult.AnalyzeResult(ctx, runErr, &stdout, &stderr, testCase)

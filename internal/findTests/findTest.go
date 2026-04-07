@@ -32,7 +32,7 @@ func FindTest(req structs.RunRequest) ([]structs.TestCase, error) {
 		// Getting test number from inputN.txt
 		baseName := filepath.Base(file)
 		var testNum int
-		_, err := fmt.Sscanf(baseName, "input%d.txt", &testNum)
+		_, err = fmt.Sscanf(baseName, "input%d.txt", &testNum)
 		if err != nil {
 			continue // пропускаем файлы с неправильным форматом
 		}
@@ -43,7 +43,7 @@ func FindTest(req structs.RunRequest) ([]structs.TestCase, error) {
 			return []structs.TestCase{}, err
 		}
 
-		// Finfing output file
+		// Finding output file
 		outputFile := filepath.Join(testsDir, fmt.Sprintf("output%d.txt", testNum))
 		var outputData string
 

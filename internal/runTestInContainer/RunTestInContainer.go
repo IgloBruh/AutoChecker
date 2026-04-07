@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -11,7 +12,7 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
-func RunTestInContainer(ctx context.Context, cli *client.Client, code string, input string) (bytes.Buffer, bytes.Buffer, error) {
+func RunTestInContainer(ctx context.Context, cli *client.Client, code string, input string) (bytes.Buffer, bytes.Buffer, time.Duration, error) {
 	var outBuf, errBuf bytes.Buffer
 
 	// Конфигурация контейнера
@@ -35,7 +36,7 @@ func RunTestInContainer(ctx context.Context, cli *client.Client, code string, in
 	// Создание контейнера
 	resp, err := cli.ContainerCreate(ctx, config, hostConfig, nil, nil, "")
 	if err != nil {
-		return outBuf, errBuf, err
+		return outBuf, errBuf, time.Duration(0), err
 	}
 	// Удаление контейнера после завершения (используем Background, чтобы сработало даже при таймауте ctx)
 	defer func(cli *client.Client, ctx context.Context, containerID string, options types.ContainerRemoveOptions) {
@@ -53,25 +54,25 @@ func RunTestInContainer(ctx context.Context, cli *client.Client, code string, in
 		Stderr: true,
 	})
 	if err != nil {
-		return outBuf, errBuf, err
+		return outBuf, errBuf, time.Duration(0), err
 	}
 	defer waiter.Close()
 
 	// Запуск контейнера
 	if err = cli.ContainerStart(ctx, resp.ID, types.ContainerStartOptions{}); err != nil {
-		return outBuf, errBuf, err
+		return outBuf, errBuf, time.Duration(0), err
 	}
-
+	start := time.Now()
 	// Записываем входные данные и ОБЯЗАТЕЛЬНО закрываем поток записи (EOF)
 	if input != "" {
 		_, err = fmt.Fprint(waiter.Conn, input)
 		if err != nil {
-			return bytes.Buffer{}, bytes.Buffer{}, err
+			return bytes.Buffer{}, bytes.Buffer{}, time.Since(start), err
 		}
 	}
 	err = waiter.CloseWrite()
 	if err != nil {
-		return bytes.Buffer{}, bytes.Buffer{}, err
+		return bytes.Buffer{}, bytes.Buffer{}, time.Since(start), err
 	}
 
 	// Канал для отслеживания завершения копирования логов
@@ -87,12 +88,12 @@ func RunTestInContainer(ctx context.Context, cli *client.Client, code string, in
 	select {
 	case err := <-errCh:
 		if err != nil {
-			return outBuf, errBuf, err
+			return outBuf, errBuf, time.Since(start), err
 		}
 	case status := <-statusCh:
 		exitCode = status.StatusCode
 	case <-ctx.Done():
-		return outBuf, errBuf, ctx.Err()
+		return outBuf, errBuf, time.Since(start), ctx.Err()
 	}
 
 	// Ждем окончания копирования вывода
@@ -104,8 +105,8 @@ func RunTestInContainer(ctx context.Context, cli *client.Client, code string, in
 		if errMsg == "" {
 			errMsg = fmt.Sprintf("container exited with code %d", exitCode)
 		}
-		return outBuf, errBuf, fmt.Errorf("%s", errMsg)
+		return outBuf, errBuf, time.Since(start), fmt.Errorf("%s", errMsg)
 	}
 
-	return outBuf, errBuf, nil
+	return outBuf, errBuf, time.Since(start), nil
 }
